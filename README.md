@@ -1,48 +1,52 @@
-# Teaching-load database (PostgreSQL)
+# Teaching-Load Database (PostgreSQL)
 
-A relational database for planning university course offerings and allocating teaching hours to teachers. Group project for **IV1351 Data Storage Paradigms**, KTH, autumn 2026.
+A relational database for planning university course offerings and allocating teaching hours to teachers, from the ER model to tuned analytical SQL.
 
-**Team:** Elaheh Farhadi, Ighor Halmenschlager Reis, Raghav Vijay
+| Course | Term | Type | Tools |
+|---|---|---|---|
+| IV1351 Data Storage Paradigms, KTH | Autumn 2026 | Team of 3 (with Elaheh Farhadi and Ighor Halmenschlager Reis) | PostgreSQL 16, PL/pgSQL, Astah |
 
-> Status: Tasks 1 (design) and 2 (SQL) are complete; Task 3 (programmatic access) is in progress.
+> **Status:** Task 1 (design) and Task 2 (SQL) are complete; Task 3 (programmatic access) is in progress.
 
 ![ER diagram](docs/er-diagram.png)
 
-## Task 1 — Design
+## Highlights
 
-- **15 tables** covering courses, versioned course layouts, course instances, planned activities, people, employees, departments, salaries, skills and teacher allocations.
-- **Keys chosen deliberately:** a natural key wherever one stable identifier exists; a generated surrogate key only for composite identities that other tables reference.
-- **Referential actions chosen per relationship:** `ON UPDATE CASCADE` everywhere; `ON DELETE` is `CASCADE` for rows owned by a parent, `RESTRICT` for shared parents, `SET NULL` for the optional supervisor link.
-- **History:** `course_layout` keeps dated versions (an instance uses the layout valid in its period), and `salary` keeps a dated history.
-- **Circular reference:** a department's manager is an employee, and every employee belongs to a department. The manager foreign key is `DEFERRABLE INITIALLY DEFERRED`, so both rows can be inserted in a single transaction.
-- **Business rule in the database:** a PL/pgSQL trigger stops any teacher being allocated to more than *N* course instances in one study period. *N* is read from a `constants` table, not hard-coded:
+- **15-table schema:** natural keys where a single stable identifier exists, generated surrogate keys only where needed; `CHECK` constraints; delete/update rules chosen for each relationship.
+- **History and versioning:** course layouts are versioned by date, so each course instance uses the rules valid in its period; salaries keep a dated history.
+- **Circular reference solved:** a department's manager is an employee, and every employee belongs to a department. The manager foreign key is `DEFERRABLE INITIALLY DEFERRED`, so both rows can be inserted in one transaction.
+- **Business rule in the database:** a PL/pgSQL trigger stops any teacher being allocated to more than *N* course instances per period, with *N* read from a `constants` table:
+  ```
+  ERROR:  Allocation rejected: teacher EMP006 would be allocated to 3 course instances
+          in period P1/2025 (maximum is 2).
+  ```
+- **Performance:** about 1.3 million generated rows, `EXPLAIN ANALYZE` plans compared before and after adding indexes and materialized views, and a demonstration of a materialized view going stale until it's refreshed.
 
-```
-ERROR:  Allocation rejected: teacher EMP006 would be allocated to 3 course instances
-        in period P1/2025 (maximum is 2).
-```
+## Contents
 
-## Task 2 — SQL and performance
-
-| Query | Technique |
+| Path | Contents |
 |---|---|
-| Planned hours per course instance | Pivot by activity type (`SUM(CASE …)`), weighted by each activity's preparation factor |
-| Allocated hours per teacher and instance | Join across seven tables |
-| One teacher's load across the year | Filtered version of the above |
-| Teachers on more than one course in a period | `COUNT(DISTINCT …)` + `HAVING` |
-| Planned vs allocated deviation above 15 % | Sums computed in separate subqueries; the file also shows the wrong *join-then-sum* version, which double-counts rows |
+| `create_database.sql` | Schema, constraints and trigger |
+| `insert_data.sql` | Sample data; examination and administration hours are computed from formulas with `INSERT … SELECT` |
+| [task1-design/](task1-design) | Conceptual and physical models (Astah) and the smaller Task 1 dataset |
+| [task2-queries/](task2-queries) | `query1` planned hours per instance · `query2` allocated hours per teacher · `query3` one teacher's load · `query4` teachers on several courses in a period · `query5` planned vs allocated hours deviating by more than 15 % (with the wrong *join-then-sum* version for comparison) |
+| [task2-performance/](task2-performance) | Bulk data generation; query plans, indexes and materialized views |
+| [docs/](docs) | ER diagram and the Task 1 and Task 2 reports |
 
-Examination and administration hours are **computed from formulas** using `INSERT … SELECT` (based on the number of students and the course's credits), not typed in.
-
-**Performance:** `task2-performance/` loads about 1.3 million rows (12,500 teachers, 50,000 instances, 1,000,000 allocations) using `generate_series`. The script then compares `EXPLAIN ANALYZE` plans before and after adding **indexes** and **materialized views**, and shows a materialized view going stale until it is refreshed with `REFRESH`.
-
-## Run
+## How to run
 
 ```bash
 createdb teaching_load
 psql -d teaching_load -f create_database.sql
 psql -d teaching_load -f insert_data.sql
-psql -d teaching_load -f task2-queries/query1.sql
+psql -d teaching_load -f task2-queries/query1_planned_hours_per_instance.sql
 ```
 
-Tested on PostgreSQL 16. `task1-design/insert_data_task1.sql` is the smaller Task 1 dataset; the `.asta` files are the conceptual and physical models (Astah).
+Tested on PostgreSQL 16.
+
+## Notes & credits
+
+- Group project. All three members contributed to and can explain every part of the solution (see the declaration in the reports).
+
+---
+*Part of [Raghav Vijay's portfolio](https://github.com/raghav-vjay) · BSc Information and Communication Technology, KTH Royal Institute of Technology*
