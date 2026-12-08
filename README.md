@@ -1,6 +1,6 @@
 # Teaching-Load Planning Database
 
-**A PostgreSQL database that helps a university department plan its courses and share out teaching hours fairly, with the business rules enforced by the database itself.**
+A PostgreSQL database that helps a university department plan its courses and share out teaching hours fairly. The database itself enforces the business rules.
 
 Every term, someone has to work out how many hours each course needs (lectures, labs, exams, admin) and which teacher covers what, without overloading anyone. We designed the database for that job from scratch: the data model, the SQL reports a director of studies would need, and the indexes and views that keep those reports fast with a million rows.
 
@@ -10,18 +10,18 @@ Every term, someone has to work out how many hours each course needs (lectures, 
 
 ## Highlights
 
-- **15-table normalised schema:** natural keys where a stable identifier exists and generated keys only where needed, `CHECK` constraints, and delete/update rules chosen per relationship.
-- **History built in:** course layouts are versioned by date, so each course instance follows the rules that applied in its period, and salaries keep a dated history.
-- **A chicken-and-egg problem solved:** a department's manager is an employee, but every employee belongs to a department. The manager foreign key is `DEFERRABLE INITIALLY DEFERRED`, so both rows can be created in one transaction.
-- **Rules live in the database:** a trigger stops a teacher from being given too many course instances in one period. The limit comes from a settings table, so it can change without touching code.
-- **Reports that are actually right:** a query deliberately shows how joining before summing double-counts hours, next to the correct version.
-- **Tuned for scale:** about 1.3 million generated rows, `EXPLAIN ANALYZE` before and after indexes and materialized views, and a demonstration of a materialized view going stale until it's refreshed.
+- The schema has 15 normalised tables, with natural keys where a stable identifier exists and generated keys only where needed, `CHECK` constraints, and delete/update rules chosen per relationship.
+- Course layouts are versioned by date, so each course instance follows the rules that applied in its period, and salaries keep a dated history.
+- A department's manager is an employee, but every employee belongs to a department. The manager foreign key is `DEFERRABLE INITIALLY DEFERRED`, so both rows can be created in one transaction.
+- A trigger stops a teacher from being given too many course instances in one period. The limit comes from a settings table, so it can change without touching code.
+- One query shows how joining before summing double-counts hours, next to the correct version.
+- We tuned queries on about 1.3 million generated rows, comparing `EXPLAIN ANALYZE` before and after adding indexes and materialized views, and showed how a materialized view goes stale until it is refreshed.
 
 ## See it in action
 
 Real output from the sample data in this repo (some column names shortened to fit).
 
-**Planned hours per course instance**, broken down by activity (`query1`):
+Planned hours per course instance, broken down by activity (`query1`):
 
 ```text
  Course Code | Instance   | Period | #Students | Lecture | Tutorial | Lab | Seminar | Other | Admin | Exam | Total
@@ -35,7 +35,7 @@ Real output from the sample data in this repo (some column names shortened to fi
 
 Admin and exam hours aren't typed in; they're calculated from the number of students and credits by formula when the data is inserted.
 
-**Which courses are badly under-staffed?** Instances where allocated hours differ from planned by more than 15 % (`query5`):
+Courses that are badly under-staffed, meaning instances where allocated hours differ from planned by more than 15 % (`query5`):
 
 ```text
  Course Instance ID | Planned Hours | Allocated Hours | Diff %
@@ -54,7 +54,7 @@ The same query written the naive way (join everything, then sum) inflates the nu
  ...
 ```
 
-**The workload rule at work.** Lower the limit to two instances per period, then try to give a teacher a third:
+The workload rule in action: lower the limit to two instances per period, then try to give a teacher a third:
 
 ```sql
 UPDATE constants SET value = 2 WHERE name = 'max_instances_per_period';
@@ -72,12 +72,12 @@ The trigger counts *distinct* course instances, so a teacher giving both the lec
 
 | Skill | Where to look |
 |---|---|
-| **Data modelling** | Conceptual and physical models in `design/`, ER diagram, normalisation |
-| **Schema design** | Keys, constraints, versioning and deferred foreign keys in `create_database.sql` |
-| **PL/pgSQL** | The workload trigger reading its limit from `constants` |
-| **Analytical SQL** | Pivots with `SUM(CASE …)`, joins across seven tables, aggregation pitfalls in `queries/` |
-| **Performance tuning** | Bulk data generation, `EXPLAIN ANALYZE`, indexes and materialized views in `performance/` |
-| **Teamwork** | Built by three people who all worked on every part |
+| Data modelling | Conceptual and physical models in `design/`, ER diagram, normalisation |
+| Schema design | Keys, constraints, versioning and deferred foreign keys in `create_database.sql` |
+| PL/pgSQL | The workload trigger reading its limit from `constants` |
+| Analytical SQL | Pivots with `SUM(CASE …)`, joins across seven tables, aggregation pitfalls in `queries/` |
+| Performance tuning | Bulk data generation, `EXPLAIN ANALYZE`, indexes and materialized views in `performance/` |
+| Teamwork | Built by three people who all worked on every part |
 
 ## Getting started
 
@@ -103,7 +103,7 @@ Tested on PostgreSQL 16.
 
 ## Background
 
-This is our team project for **IV1351 Data Storage Paradigms** at KTH Royal Institute of Technology (autumn 2026), built by **Raghav Vijay**, **Elaheh Farhadi** and **[Ighor Halmenschlager Reis](https://github.com/Ighorreis97)**. All three of us worked on every part. The design and SQL phases are done; the application phase is in progress.
+This is our team project for IV1351 Data Storage Paradigms at KTH Royal Institute of Technology (autumn 2026), built by Raghav Vijay, Elaheh Farhadi and [Ighor Halmenschlager Reis](https://github.com/Ighorreis97). All three of us worked on every part. The design and SQL phases are done; the application phase is in progress.
 
 ---
 *Raghav Vijay · BSc Information and Communication Technology, KTH · [github.com/raghav-vjay](https://github.com/raghav-vjay)*
