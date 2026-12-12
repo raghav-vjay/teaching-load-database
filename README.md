@@ -2,7 +2,7 @@
 
 A PostgreSQL database and a Java command-line program that help a university department plan its courses, share out teaching hours fairly and work out what the teaching costs.
 
-Every term, someone has to work out how many hours each course needs (lectures, labs, exams, admin) and which teacher covers what, without overloading anyone. We built this in three stages. First we designed the data model, then we wrote the SQL reports a director of studies would need and tuned them for a million rows, and finally we wrote a Java program that reads and updates the database through JDBC, with proper transactions and row locking.
+Every term, someone has to work out how many hours each course needs (lectures, labs, exams, admin) and which teacher covers what, without overloading anyone. We built this in three stages. First we designed the data model, then we wrote the SQL reports a director of studies would need and tuned them for a million rows, and finally we wrote a Java program that reads and updates the database through JDBC, using transactions and row locking.
 
 `PostgreSQL` · `PL/pgSQL` · `Java` · `JDBC` · `transactions` · `data modelling` · `SQL` · `query optimisation`
 
@@ -10,12 +10,12 @@ Every term, someone has to work out how many hours each course needs (lectures, 
 
 ## Highlights
 
-- The schema has 15 normalised tables, with natural keys where a stable identifier exists and generated keys only where needed, `CHECK` constraints, and delete/update rules chosen per relationship.
+- The schema has 14 normalised tables, with natural keys where a stable identifier exists and generated keys only where needed, `CHECK` constraints, and delete/update rules chosen per relationship.
 - Course layouts are versioned by date, so each course instance follows the rules that applied in its period, and salaries keep a dated history.
 - A department's manager is an employee, but every employee belongs to a department. The manager foreign key is `DEFERRABLE INITIALLY DEFERRED`, so both rows can be created in one transaction.
 - Triggers keep the data consistent. One stops a teacher from being given more than four course instances in a period (the limit comes from a settings table), one stops a course instance from having more students than its layout allows, and two create the exam and admin hours for a new instance and recalculate them whenever its number of students changes.
-- The Java program follows the MVC and layer patterns. Only the view reads input and prints output, and only the DAO knows SQL.
-- Auto-commit is off, so the program decides where each transaction starts and ends. Rows the program decides on are locked first (`SELECT … FOR UPDATE` or `FOR NO KEY UPDATE`), so a decision is never made on data another transaction is changing. The cost report reads all its data in one `REPEATABLE READ` transaction.
+- The Java program follows the MVC and layer patterns. The controller and model contain no input or output code, and the DAO is the only class with SQL.
+- Auto-commit is off, so the program decides where each transaction starts and ends. Before the program acts on a row, it locks it (`SELECT … FOR UPDATE` or `FOR NO KEY UPDATE`), so no other transaction can change the row in the meantime. The cost report reads all its data in one `REPEATABLE READ` transaction.
 - One query shows how joining before summing double-counts hours, next to the correct version.
 - We tuned queries on about 1.3 million generated rows, comparing `EXPLAIN ANALYZE` before and after adding indexes and materialized views.
 
@@ -77,11 +77,11 @@ Afterwards, `query6` shows the teacher who now has Exercise hours (some columns 
 | Model | `model` | The business rules, such as the cost formulas and the four-instance limit |
 | Integration | `integration` | `TeachingDAO`, the only class with SQL; it only creates, reads, updates and deletes |
 
-Allocating hours is the case where locking matters most. The controller locks the teacher's row with `SELECT … FOR UPDATE`, counts the teacher's distinct course instances in that period, and only then inserts the new allocation. Two allocations for the same teacher started at the same moment therefore run one after the other, and the second one sees the first. The trigger in the database enforces the same limit as a second line of defence.
+When allocating hours, the controller first locks the teacher's row with `SELECT … FOR UPDATE`, counts the teacher's distinct course instances in that period, and only then inserts the new allocation. Two allocations for the same teacher started at the same moment therefore run one after the other, and the second one sees the first. The workload trigger in the database checks the same limit, so even a change made outside the program can't break it.
 
 ## The SQL reports
 
-Real output from the sample data (some column names shortened to fit).
+Real output from the sample data in this repo, before running the program (some column names shortened to fit).
 
 Planned hours per course instance, broken down by activity (`query1`):
 
@@ -89,10 +89,14 @@ Planned hours per course instance, broken down by activity (`query1`):
  Course Code | Instance   | Period | #Students | Lecture | Tutorial | Lab | Seminar | Other | Admin | Exam | Total
 -------------+------------+--------+-----------+---------+----------+-----+---------+-------+-------+------+------
  DD1337      | 2025-50601 | P1     |       250 |     144 |       48 | 115 |       0 |   400 |    93 |  213 |  1013
+ DD1337      | 2025-50606 | P1     |       120 |     130 |        0 |  96 |       0 |   200 |    67 |  119 |   612
  ID1354      | 2025-50600 | P1     |       120 |     108 |        0 |  58 |       0 |   300 |    67 |  119 |   652
+ ID1354      | 2025-50603 | P4     |        90 |      72 |        0 |   0 |      54 |   200 |    61 |   97 |   484
  IV1351      | 2025-50273 | P2     |       200 |      72 |      192 |  96 |     144 |   650 |    83 |  177 |  1414
+ IV1351      | 2025-50605 | P1     |       150 |      72 |        0 |  96 |      72 |   300 |    73 |  141 |   754
+ IX1500      | 2025-50413 | P1     |       150 |     158 |        0 |   0 |     115 |   200 |    73 |  141 |   687
  SF1624      | 2025-50602 | P3     |       180 |     158 |      144 |   0 |       0 |   250 |    79 |  163 |   794
- ...
+ SF1624      | 2025-50604 | P1     |       100 |     108 |       96 |   0 |       0 |   150 |    63 |  105 |   522
 ```
 
 Nobody types in the admin and exam hours. A trigger creates them from the number of students and credits when a course instance is inserted.
@@ -124,7 +128,7 @@ The same query written the naive way (join everything, then sum) inflates the nu
 | Data modelling | Conceptual and physical models in `design/`, ER diagram, normalisation |
 | Schema design | Keys, constraints, versioning and deferred foreign keys in `create_database.sql` |
 | PL/pgSQL | The workload trigger in `create_database.sql`, and the student-limit and exam/admin triggers in `triggers.sql` |
-| Analytical SQL | Pivots with `SUM(CASE …)`, joins across seven tables, aggregation pitfalls in `queries/` |
+| Analytical SQL | Pivots with `SUM(CASE …)`, multi-table joins and an aggregation pitfall in `queries/` |
 | Performance tuning | Bulk data generation, `EXPLAIN ANALYZE`, indexes and materialized views in `performance/` |
 | Java and JDBC | Prepared statements, manual commit and rollback, row locks and isolation levels in `app/` |
 | Software design | MVC and layered architecture, with input and output only in the view and SQL only in the DAO |
@@ -162,7 +166,7 @@ The connection settings come from environment variables, so no password is store
 | `queries/` | `query1` planned hours per instance · `query2` allocated hours per teacher · `query3` one teacher's yearly load · `query4` teachers on several courses in a period · `query5` planned vs allocated deviation over 15 % · `query6` allocations of teachers with Exercise hours · `query7` teaching cost of every instance, to check the program |
 | `app/` | The Java program (Maven project) |
 | `performance/` | Bulk data generator; query plans, indexes and materialized views |
-| `design/` | Conceptual and physical models (Astah) and a small seed dataset |
+| `design/` | Conceptual and physical models (Astah) and the small seed dataset from the design stage |
 | `docs/` | ER diagram and the three reports: design, SQL and programmatic access |
 
 ## Background
