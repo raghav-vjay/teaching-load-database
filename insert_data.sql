@@ -1,23 +1,40 @@
 -- =====================================================================
---  IV1351 HT26 - Project Task 1 + Task 2
---  Sample data  (insert_data.sql)   -- run after create_database.sql
+--  IV1351 HT26 - Project Task 1 + Task 2 + Task 3
+--  Sample data  (insert_data.sql)
+--  Run after create_database.sql AND triggers.sql: the triggers
+--  create the examination and administration hours (see section 5).
+--
+--  TASK 3 CHANGES (search for "TASK 3"):
+--      - examination and administration hours are no longer inserted by
+--        this script. The trigger create_exam_admin_hours creates them when
+--        a course instance is inserted, and recalculate_exam_admin_hours
+--        keeps them up to date when the number of students changes, so
+--        they can never be out of date (feedback on Task 2).
+--      - constants: monthly_hours = 160 (monthly salary / 160 = hourly rate)
+--                   current_year  = 2025 (the year the program reports on)
+--      - salary rows added for EMP007 (Gita) and EMP008 (Hassan), who had
+--        allocations but no salary, so their work counted as 0 SEK.
+--      - part 3: three more 2025 P1 instances (2025-50604, -50605, -50606).
+--        Fredrik (EMP006) then teaches 3 instances in P1 2025, so the demo can
+--        allocate him a 4th (allowed) and a 5th (rejected: max 4 per period).
+--        The Lecture hours of 2025-50605 and 2025-50606 are left unallocated
+--        for that demo.
 --
 --  * Original Task 1 data (same values as before).
 --  * Task 2 additions:
 --      - administration & examination hours are created as planned_activity
 --        records and allocated to teachers.
---      - the exam/admin hours are NOT hardcoded: they are computed from the
---        course rules with an INSERT ... SELECT (the "bulk insert" form),
---        reading #students and HP straight from the data:
+--      - the exam/admin hours follow the course rules:
 --            Examination    = 32 + 0.725 * #students
 --            Administration = 2 * HP + 28 + 0.2 * #students   (rounded)
+--        (in Task 3 they are created by a trigger, see section 5)
 --      - extra teachers / courses / instances / allocations so every Task 2
 --        query returns representative results.
 --
 --  Order of phases:
 --     1. lookups   2. people   3. courses/layouts/instances
 --     4. planned activities (the five directly-planned activities)
---     5. exam/admin planned rows, computed by formula (INSERT ... SELECT)
+--     5. exam/admin planned rows: created by the trigger, not by this script
 --     6. allocations (teachers -> activities, incl. exam/admin)
 --  Everything runs in ONE transaction so the DEFERRABLE manager FK
 --  (department.manager_id -> employee) is validated at COMMIT.
@@ -29,7 +46,9 @@ BEGIN;
 --  1. LOOKUPS
 -- =====================================================================
 INSERT INTO constants (name, value) VALUES
-    ('max_instances_per_period', 4);
+    ('max_instances_per_period', 4),
+    ('monthly_hours',          160),   -- TASK 3: hourly rate = monthly salary / 160
+    ('current_year',          2025);   -- TASK 3: the "current year" the program reports on
 
 INSERT INTO teaching_activity (activity_name, factor) VALUES
     ('Lecture',        3.6),
@@ -87,7 +106,9 @@ INSERT INTO salary (employment_id, valid_from, amount) VALUES
     ('EMP003', DATE '2024-01-01', 48000.00),
     ('EMP004', DATE '2024-01-01', 32000.00),
     ('EMP005', DATE '2024-01-01', 61000.00),
-    ('EMP006', DATE '2024-01-01', 47000.00);
+    ('EMP006', DATE '2024-01-01', 47000.00),
+    ('EMP007', DATE '2024-01-01', 47500.00),   -- TASK 3: Gita had no salary
+    ('EMP008', DATE '2024-01-01', 55000.00);   -- TASK 3: Hassan had no salary
 
 INSERT INTO employee_skill (employment_id, skill) VALUES
     ('EMP001','Databases'),
@@ -120,7 +141,11 @@ INSERT INTO course_instance (instance_id, course_layout_id, num_students, study_
     ('2025-50600',(SELECT course_layout_id FROM course_layout WHERE course_code='ID1354' AND valid_from=DATE '2025-01-01'),120,'P1',2025),
     ('2025-50601',(SELECT course_layout_id FROM course_layout WHERE course_code='DD1337' AND valid_from=DATE '2025-01-01'),250,'P1',2025),
     ('2025-50602',(SELECT course_layout_id FROM course_layout WHERE course_code='SF1624' AND valid_from=DATE '2025-01-01'),180,'P3',2025),
-    ('2025-50603',(SELECT course_layout_id FROM course_layout WHERE course_code='ID1354' AND valid_from=DATE '2025-01-01'), 90,'P4',2025);
+    ('2025-50603',(SELECT course_layout_id FROM course_layout WHERE course_code='ID1354' AND valid_from=DATE '2025-01-01'), 90,'P4',2025),
+    -- TASK 3, part 3: more P1 2025 instances, for the max-4-instances demo
+    ('2025-50604',(SELECT course_layout_id FROM course_layout WHERE course_code='SF1624' AND valid_from=DATE '2025-01-01'),100,'P1',2025),
+    ('2025-50605',(SELECT course_layout_id FROM course_layout WHERE course_code='IV1351' AND valid_from=DATE '2025-01-01'),150,'P1',2025),
+    ('2025-50606',(SELECT course_layout_id FROM course_layout WHERE course_code='DD1337' AND valid_from=DATE '2025-01-01'),120,'P1',2025);
 
 -- =====================================================================
 --  4. PLANNED ACTIVITIES  (the five directly-planned activity types)
@@ -132,22 +157,20 @@ INSERT INTO planned_activity (instance_id, activity_name, planned_hours) VALUES
     ('2025-50600','Lecture',30),('2025-50600','Lab',24),('2025-50600','Others',300),
     ('2025-50601','Lecture',40),('2025-50601','Tutorial',20),('2025-50601','Lab',48),('2025-50601','Others',400),
     ('2025-50602','Lecture',44),('2025-50602','Tutorial',60),('2025-50602','Others',250),
-    ('2025-50603','Lecture',20),('2025-50603','Seminar',30),('2025-50603','Others',200);
+    ('2025-50603','Lecture',20),('2025-50603','Seminar',30),('2025-50603','Others',200),
+    -- TASK 3, part 3
+    ('2025-50604','Lecture',30),('2025-50604','Tutorial',40),('2025-50604','Others',150),
+    ('2025-50605','Lecture',20),('2025-50605','Lab',40),('2025-50605','Seminar',40),('2025-50605','Others',300),
+    ('2025-50606','Lecture',36),('2025-50606','Lab',40),('2025-50606','Others',200);
 
 -- =====================================================================
---  5. EXAMINATION & ADMINISTRATION hours - computed from the rules.
---     INSERT ... SELECT creates one row per instance, with planned_hours
---     derived directly from #students (and HP for admin). No hardcoded
---     numbers: change a student count and re-run, and these update.
+--  5. EXAMINATION & ADMINISTRATION hours - TASK 3: nothing to insert here.
+--     The trigger create_exam_admin_hours (triggers.sql) already
+--     created one Examination and one Administration row for every course
+--     instance inserted in section 3, from its #students and HP. The
+--     allocations below depend on these rows, so if the triggers are
+--     missing, this script fails instead of loading incomplete data.
 -- =====================================================================
-INSERT INTO planned_activity (instance_id, activity_name, planned_hours)
-SELECT ci.instance_id, 'Examination', ROUND(32 + 0.725 * ci.num_students)
-FROM course_instance ci;
-
-INSERT INTO planned_activity (instance_id, activity_name, planned_hours)
-SELECT ci.instance_id, 'Administration', ROUND(2 * cl.hp + 28 + 0.2 * ci.num_students)
-FROM course_instance ci
-JOIN course_layout cl ON cl.course_layout_id = ci.course_layout_id;
 
 -- =====================================================================
 --  6. ALLOCATIONS  (teacher -> activity of an instance, with hours).
@@ -178,6 +201,15 @@ INSERT INTO employee_activity_allocation (employment_id, instance_id, activity_n
     ('EMP008','2025-50602','Tutorial',60),('EMP008','2025-50602','Others',125),('EMP008','2025-50602','Administration',79),
     -- ID1354 2025-50603 (P4): Cecilia + Gita
     ('EMP003','2025-50603','Lecture',20),('EMP003','2025-50603','Others',100),('EMP003','2025-50603','Examination',97),('EMP003','2025-50603','Administration',61),
-    ('EMP007','2025-50603','Seminar',30),('EMP007','2025-50603','Others',100);
+    ('EMP007','2025-50603','Seminar',30),('EMP007','2025-50603','Others',100),
+    -- TASK 3, part 3 (all P1 2025). Fredrik (EMP006) gets his 3rd P1 instance here.
+    -- SF1624 2025-50604: Fredrik + Hassan (exam 105, admin 63)
+    ('EMP006','2025-50604','Lecture',30),
+    ('EMP008','2025-50604','Tutorial',40),('EMP008','2025-50604','Others',150),('EMP008','2025-50604','Examination',105),('EMP008','2025-50604','Administration',63),
+    -- IV1351 2025-50605: Cecilia + David; Lecture left for the demo (exam 141, admin 73)
+    ('EMP003','2025-50605','Seminar',40),('EMP003','2025-50605','Others',300),('EMP003','2025-50605','Examination',141),('EMP003','2025-50605','Administration',73),
+    ('EMP004','2025-50605','Lab',40),
+    -- DD1337 2025-50606: Gita; Lecture left for the demo (exam 119, admin 67)
+    ('EMP007','2025-50606','Lab',40),('EMP007','2025-50606','Others',200),('EMP007','2025-50606','Examination',119),('EMP007','2025-50606','Administration',67);
 
 COMMIT;

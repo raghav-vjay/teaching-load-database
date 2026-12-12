@@ -1,2 +1,5 @@
 .DS_Store
 *.bak
+
+# Maven build output
+app/target/
